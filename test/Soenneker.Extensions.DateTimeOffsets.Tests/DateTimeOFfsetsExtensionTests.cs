@@ -13,6 +13,16 @@ public sealed class DateTimeOFfsetsExtensionTests : UnitTest
         TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
     [Test]
+    public void Calendar_fractions_keep_the_original_anchor()
+    {
+        var january = new DateTimeOffset(2024, 1, 31, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffsetExtension.MonthsBetween(january, january.AddMonths(2).AddDays(-1)).Should().BeApproximately(1 + 30d / 31, 1e-10);
+        DateTimeOffsetExtension.QuartersBetween(january, january.AddMonths(6).AddDays(-1)).Should().BeLessThan(2);
+        var leap = january.AddMonths(1);
+        DateTimeOffsetExtension.YearsBetween(leap, leap.AddYears(4).AddDays(-1)).Should().BeLessThan(4);
+    }
+
+    [Test]
     public void ToTz_throws_when_tz_is_null()
     {
         var dto = new DateTimeOffset(2024, 6, 15, 12, 0, 0, TimeSpan.Zero);

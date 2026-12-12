@@ -132,11 +132,10 @@ public static class DateTimeOffsetExtension
 
         int whole = WholeQuartersBetween(from, to);
         DateTimeOffset start = from.AddMonths(whole * 3);
-        DateTimeOffset end = start.AddMonths(3);
-
         if (start == to)
             return sign * whole;
 
+        DateTimeOffset end = from.AddMonths((whole + 1) * 3);
         double frac = (to - start).Ticks / (double)(end - start).Ticks;
         return sign * (whole + frac);
     }
@@ -160,11 +159,10 @@ public static class DateTimeOffsetExtension
 
         int whole = WholeYearsBetween(from, to);
         DateTimeOffset start = from.AddYears(whole);
-        DateTimeOffset end = start.AddYears(1);
-
         if (start == to)
             return sign * whole;
 
+        DateTimeOffset end = from.AddYears(whole + 1);
         double frac = (to - start).Ticks / (double)(end - start).Ticks;
         return sign * (whole + frac);
     }
@@ -188,11 +186,10 @@ public static class DateTimeOffsetExtension
 
         int whole = WholeMonthsBetween(from, to);
         DateTimeOffset start = from.AddMonths(whole);
-        DateTimeOffset end = start.AddMonths(1);
-
         if (start == to)
             return sign * whole;
 
+        DateTimeOffset end = from.AddMonths(whole + 1);
         double frac = (to - start).Ticks / (double)(end - start).Ticks;
         return sign * (whole + frac);
     }
