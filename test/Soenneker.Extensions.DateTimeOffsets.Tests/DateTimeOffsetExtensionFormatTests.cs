@@ -8,8 +8,7 @@ namespace Soenneker.Extensions.DateTimeOffsets.Tests;
 public sealed class DateTimeOffsetExtensionFormatTests : UnitTest
 {
     private static TimeZoneInfo GetEastern() =>
-        TimeZoneInfo.FindSystemTimeZoneById(
-            OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
+        TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
     [Test]
     public void ToTzHourFormat_throws_when_tz_is_null()
