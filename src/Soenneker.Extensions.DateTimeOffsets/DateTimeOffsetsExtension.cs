@@ -1,7 +1,6 @@
 ﻿using Soenneker.Enums.UnitOfTime;
 using Soenneker.Extensions.CultureInfos;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.Contracts;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -62,7 +61,7 @@ public static class DateTimeOffsetExtension
     /// <returns>The same instant with offset <c>+00:00</c>.</returns>
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static DateTimeOffset ToUtc(this DateTimeOffset dateTimeOffset) => dateTimeOffset.ToOffset(TimeSpan.Zero);
+    public static DateTimeOffset ToUtc(this DateTimeOffset dateTimeOffset) => dateTimeOffset.ToUniversalTime();
 
     /// <summary>
     /// Calculates the elapsed time from <paramref name="fromDateTimeOffset"/> until <paramref name="utcNow"/>
@@ -290,14 +289,13 @@ public static class DateTimeOffsetExtension
     public static bool IsBusinessDay(this DateTimeOffset dateTimeOffset, TimeZoneInfo? zone = null,
         CultureInfo? culture = null)
     {
-        // Pull weekend definition once (culture extension may allocate; do not call per-loop in AddBusinessDays).
-        IReadOnlySet<DayOfWeek> weekendDays = (culture ?? CultureInfo.CurrentCulture).GetWeekendDays();
+        bool fridaySaturday = (culture ?? CultureInfo.CurrentCulture).UsesFriSatWeekend();
 
         DayOfWeek day = zone is null
             ? dateTimeOffset.DayOfWeek
             : TimeZoneInfo.ConvertTime(dateTimeOffset, zone).DayOfWeek;
 
-        return !weekendDays.Contains(day);
+        return !IsWeekend(day, fridaySaturday);
     }
 
     /// <summary>
@@ -325,7 +323,7 @@ public static class DateTimeOffsetExtension
         if (businessDays == 0)
             return dateTimeOffset;
 
-        IReadOnlySet<DayOfWeek> weekendDays = (culture ?? CultureInfo.CurrentCulture).GetWeekendDays();
+        bool fridaySaturday = (culture ?? CultureInfo.CurrentCulture).UsesFriSatWeekend();
 
         int direction = businessDays > 0 ? 1 : -1;
         int remaining = Math.Abs(businessDays);
@@ -339,7 +337,7 @@ public static class DateTimeOffsetExtension
             {
                 current = current.AddDays(direction);
             }
-            while (weekendDays.Contains(current.DayOfWeek));
+            while (IsWeekend(current.DayOfWeek, fridaySaturday));
 
             remaining--;
             int wholeWeeks = remaining / 5;
@@ -353,7 +351,7 @@ public static class DateTimeOffsetExtension
 
             DayOfWeek day = zone is null ? current.DayOfWeek : TimeZoneInfo.ConvertTime(current, zone).DayOfWeek;
 
-            if (!weekendDays.Contains(day))
+            if (!IsWeekend(day, fridaySaturday))
                 remaining--;
         }
 
@@ -820,4 +818,7 @@ public static class DateTimeOffsetExtension
         int daysInYear = DateTime.IsLeapYear(dto.Year) ? 366 : 365;
         return dto.AddDays(frac * daysInYear);
     }
+
+    private static bool IsWeekend(DayOfWeek day, bool fridaySaturday) =>
+        day == DayOfWeek.Saturday || day == (fridaySaturday ? DayOfWeek.Friday : DayOfWeek.Sunday);
 }
