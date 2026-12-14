@@ -330,14 +330,15 @@ public static class DateTimeOffsetExtension
 
         DateTimeOffset current = dateTimeOffset;
 
-        if (zone is null && remaining >= 5)
+        bool utc = ReferenceEquals(zone, TimeZoneInfo.Utc);
+        if ((zone is null || utc) && remaining >= 5)
         {
             // Anchor on a business day before skipping complete five-day work weeks.
             do
             {
                 current = current.AddDays(direction);
             }
-            while (IsWeekend(current.DayOfWeek, fridaySaturday));
+            while (IsWeekend(utc ? current.UtcDateTime.DayOfWeek : current.DayOfWeek, fridaySaturday));
 
             remaining--;
             int wholeWeeks = remaining / 5;
@@ -349,7 +350,7 @@ public static class DateTimeOffsetExtension
         {
             current = current.AddDays(direction);
 
-            DayOfWeek day = zone is null ? current.DayOfWeek : TimeZoneInfo.ConvertTime(current, zone).DayOfWeek;
+            DayOfWeek day = zone is null ? current.DayOfWeek : utc ? current.UtcDateTime.DayOfWeek : TimeZoneInfo.ConvertTime(current, zone).DayOfWeek;
 
             if (!IsWeekend(day, fridaySaturday))
                 remaining--;
@@ -724,6 +725,9 @@ public static class DateTimeOffsetExtension
 
         if ((uint)tzHour > 23)
             throw new ArgumentOutOfRangeException(nameof(tzHour), "Hour must be in range [0, 23].");
+
+        if (ReferenceEquals(tz, TimeZoneInfo.Utc))
+            return tzHour;
 
         // Anchor on the local DATE for the provided UTC instant.
         DateTimeOffset localNow = TimeZoneInfo.ConvertTime(utcNow, tz);
