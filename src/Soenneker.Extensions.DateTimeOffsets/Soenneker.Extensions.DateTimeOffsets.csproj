@@ -46,8 +46,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Extensions.CultureInfos" Version="11.0.195" />
+        <PackageReference Include="Soenneker.Extensions.CultureInfos" Version="11.0.197" />
         <PackageReference Include="Soenneker.Extensions.TimeZoneInfos" Version="11.0.37" />
-        <PackageReference Include="Soenneker.Enums.UnitOfTime" Version="11.0.654" />
+        <PackageReference Include="Soenneker.Enums.UnitOfTime" Version="11.0.655" />
     </ItemGroup>
 </Project>
