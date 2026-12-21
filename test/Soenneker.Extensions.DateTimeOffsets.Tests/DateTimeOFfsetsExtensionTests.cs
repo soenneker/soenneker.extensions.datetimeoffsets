@@ -344,4 +344,14 @@ public sealed class DateTimeOFfsetsExtensionTests : UnitTest
         dto.ToStartOf(UnitOfTime.Day).Should().Be(dto.Trim(UnitOfTime.Day));
         dto.ToEndOf(UnitOfTime.Day).Should().Be(dto.TrimEnd(UnitOfTime.Day));
     }
+
+    [Test]
+    public void Fractional_months_use_the_original_end_of_month_anchor()
+    {
+        var first = new DateTimeOffset(2024, 1, 31, 0, 0, 0, TimeSpan.Zero);
+        var last = new DateTimeOffset(2024, 3, 15, 0, 0, 0, TimeSpan.Zero);
+        double expected = 1 + 15d / 31;
+        DateTimeOffsetExtension.MonthsBetween(first, last).Should().Be(expected);
+        DateTimeOffsetExtension.MonthsBetween(last, first).Should().Be(-expected);
+    }
 }

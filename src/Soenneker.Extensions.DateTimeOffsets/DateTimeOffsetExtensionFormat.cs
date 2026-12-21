@@ -18,54 +18,122 @@ public static class DateTimeOffsetExtensionFormat
 {
     private static readonly DateTimeFormatInfo _invDtf = DateTimeFormatInfo.InvariantInfo;
 
-    private const string _hour12PaddedFormat = "hh tt";
-    private const string _hour12MinuteFormat = "h:mm tt";
-    private const string _hour12MinuteSecondFormat = "h:mm:ss tt";
-
-    private const string _hour24Format = "HH";
-    private const string _hour24MinuteFormat = "HH:mm";
-    private const string _hour24MinuteSecondFormat = "HH:mm:ss";
-
-    private const string _dateSlashFormat = "MM/dd/yyyy";
-    private const string _dateDashFormat = "MM-dd-yyyy";
-    private const string _yearMonthDayFormat = "yyyy-MM-dd";
-
-    private const string _dateHour12Format = "MM/dd/yyyy h tt";
-    private const string _dateHour12MinuteFormat = "MM/dd/yyyy h:mm tt";
-    private const string _dateHour12MinuteSecondFormat = "MM/dd/yyyy h:mm:ss tt";
-
-    private const string _dateHour24MinuteFormat = "MM/dd/yyyy HH:mm";
-    private const string _dateHour24MinuteSecondFormat = "MM/dd/yyyy HH:mm:ss";
-
-    private const string _sortableMinuteFormat = "yyyy-MM-dd HH:mm";
-    private const string _sortableSecondFormat = "yyyy-MM-dd HH:mm:ss";
-
     private const string _shortMonthDayYearFormat = "MMM d, yyyy";
     private const string _shortMonthDayYearPaddedFormat = "MMM dd, yyyy";
     private const string _longMonthDayYearFormat = "MMMM d, yyyy";
     private const string _longWeekdayMonthDayYearFormat = "dddd, MMMM d, yyyy";
 
-    private const string _preciseFormat = "yyyy-MM-ddTHH:mm:ss.fffffff";
-    private const string _preciseUtcFormat = "yyyy-MM-ddTHH:mm:ss.fffffff'Z'";
-    private const string _iso8601UtcMillisFormat = "yyyy-MM-ddTHH:mm:ss.fff'Z'";
-    private const string _iso8601SecondFormat = "yyyy-MM-ddTHH:mm:ss";
-    private const string _iso8601MillisFormat = "yyyy-MM-ddTHH:mm:ss.fff";
+    private static readonly string[] _hours12 =
+    [
+        "12 AM", "01 AM", "02 AM", "03 AM", "04 AM", "05 AM", "06 AM", "07 AM", "08 AM", "09 AM", "10 AM", "11 AM",
+        "12 PM", "01 PM", "02 PM", "03 PM", "04 PM", "05 PM", "06 PM", "07 PM", "08 PM", "09 PM", "10 PM", "11 PM"
+    ];
 
-    private const string _utcDateTimeFormat = "MM/dd/yyyy h:mm:ss tt 'UTC'";
-    private const string _utcDateHourMinuteFormat = "MM/dd/yyyy h:mm tt 'UTC'";
+    private static readonly string[] _hours24 =
+    [
+        "00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11",
+        "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"
+    ];
 
-    private const string _fileNameFormat = "yyyy-MM-dd--HH-mm-ss";
-    private const string _fileNameMillisFormat = "yyyy-MM-dd--HH-mm-ss-fff";
-
-    private static string FormatWithTimeZone(DateTimeOffset value, string format, TimeZoneInfo timeZone)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WritePair(Span<char> destination, int value)
     {
-        string abbreviation = timeZone.ToSimpleAbbreviation();
-        Span<char> formatted = stackalloc char[64];
+        destination[0] = (char)('0' + value / 10);
+        destination[1] = (char)('0' + value % 10);
+    }
 
-        if (!value.TryFormat(formatted, out int formattedLength, format, _invDtf))
-            return string.Concat(value.ToString(format, _invDtf), " ", abbreviation);
+    private static void WriteDate(Span<char> destination, DateTime date, char separator)
+    {
+        (int year, int month, int day) = date;
+        WritePair(destination, month);
+        destination[2] = destination[5] = separator;
+        WritePair(destination[3..], day);
+        WritePair(destination[6..], year / 100);
+        WritePair(destination[8..], year % 100);
+    }
 
-        return string.Concat(formatted[..formattedLength], " ", abbreviation);
+    private static string FormatDate(DateTime date, char separator)
+    {
+        Span<char> buffer = stackalloc char[10];
+        WriteDate(buffer, date, separator);
+        return new string(buffer);
+    }
+
+    private static string FormatClock(DateTime value, bool includeDate, bool use24Hour, bool minutes, bool seconds, string? suffix = null)
+    {
+        // MM/dd/yyyy hh:mm:ss tt fits in 22 characters. Append the optional zone in the final allocation.
+        Span<char> buffer = stackalloc char[22];
+        int pos = 0;
+        if (includeDate)
+        {
+            WriteDate(buffer, value, '/');
+            buffer[10] = ' ';
+            pos = 11;
+        }
+
+        int hour = value.Hour;
+        if (use24Hour)
+        {
+            WritePair(buffer[pos..], hour);
+            pos += 2;
+        }
+        else
+        {
+            int display = hour % 12;
+            if (display == 0)
+                display = 12;
+            if (display >= 10)
+                buffer[pos++] = '1';
+            buffer[pos++] = (char)('0' + display % 10);
+        }
+
+        if (minutes)
+        {
+            buffer[pos++] = ':';
+            WritePair(buffer[pos..], value.Minute);
+            pos += 2;
+        }
+
+        if (seconds)
+        {
+            buffer[pos++] = ':';
+            WritePair(buffer[pos..], value.Second);
+            pos += 2;
+        }
+
+        if (!use24Hour)
+        {
+            buffer[pos++] = ' ';
+            buffer[pos++] = hour < 12 ? 'A' : 'P';
+            buffer[pos++] = 'M';
+        }
+
+        return suffix is null ? new string(buffer[..pos]) : string.Concat(buffer[..pos], " ", suffix);
+    }
+
+    private static string FormatTimestamp(DateTime value, int length, char separator, string? zone = null)
+    {
+        // Unspecified and UTC round-trip formats share the same 27-character numeric prefix.
+        Span<char> buffer = stackalloc char[28];
+        if (!value.TryFormat(buffer, out _, "O", _invDtf))
+            throw new InvalidOperationException("Unexpected round-trip timestamp length.");
+
+        buffer[10] = separator;
+        if (value.Kind == DateTimeKind.Utc)
+            buffer[length++] = 'Z';
+
+        return zone is null ? new string(buffer[..length]) : string.Concat(buffer[..length], " ", zone);
+    }
+
+    private static string FormatFileName(DateTime value, bool milliseconds)
+    {
+        Span<char> buffer = stackalloc char[28];
+        if (!value.TryFormat(buffer[1..], out _, "O", _invDtf))
+            throw new InvalidOperationException("Unexpected round-trip timestamp length.");
+
+        buffer.Slice(1, 10).CopyTo(buffer);
+        buffer[10] = buffer[11] = buffer[14] = buffer[17] = buffer[20] = '-';
+        return new string(buffer[..(milliseconds ? 24 : 20)]);
     }
 
     /// <summary>
@@ -76,7 +144,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToHourFormat(this DateTimeOffset value) =>
-        value.ToString(_hour12PaddedFormat, _invDtf);
+        _hours12[value.Hour];
 
     /// <summary>
     /// Formats as <c>h:mm tt</c>.
@@ -86,7 +154,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToHourMinuteFormat(this DateTimeOffset value) =>
-        value.ToString(_hour12MinuteFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: false, use24Hour: false, minutes: true, seconds: false);
 
     /// <summary>
     /// Formats as <c>h:mm:ss tt</c>.
@@ -96,7 +164,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToHourMinuteSecondFormat(this DateTimeOffset value) =>
-        value.ToString(_hour12MinuteSecondFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: false, use24Hour: false, minutes: true, seconds: true);
 
     /// <summary>
     /// Formats as <c>HH</c>.
@@ -106,7 +174,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string To24HourFormat(this DateTimeOffset value) =>
-        value.ToString(_hour24Format, _invDtf);
+        _hours24[value.Hour];
 
     /// <summary>
     /// Formats as <c>HH:mm</c>.
@@ -116,7 +184,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string To24HourMinuteFormat(this DateTimeOffset value) =>
-        value.ToString(_hour24MinuteFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: false, use24Hour: true, minutes: true, seconds: false);
 
     /// <summary>
     /// Formats as <c>HH:mm:ss</c>.
@@ -126,7 +194,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string To24HourMinuteSecondFormat(this DateTimeOffset value) =>
-        value.ToString(_hour24MinuteSecondFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: false, use24Hour: true, minutes: true, seconds: true);
 
     /// <summary>
     /// Formats as <c>MM/dd/yyyy</c>.
@@ -136,7 +204,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToDateFormat(this DateTimeOffset value) =>
-        value.ToString(_dateSlashFormat, _invDtf);
+        FormatDate(value.DateTime, '/');
 
     /// <summary>
     /// Formats as <c>MM-dd-yyyy</c>.
@@ -146,7 +214,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToDateDashFormat(this DateTimeOffset value) =>
-        value.ToString(_dateDashFormat, _invDtf);
+        FormatDate(value.DateTime, '-');
 
     /// <summary>
     /// Formats as <c>yyyy-MM-dd</c>.
@@ -156,7 +224,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToYearMonthDayFormat(this DateTimeOffset value) =>
-        value.ToString(_yearMonthDayFormat, _invDtf);
+        DateOnly.FromDateTime(value.DateTime).ToString("O", _invDtf);
 
     /// <summary>
     /// Formats as <c>MM/dd/yyyy h tt</c>.
@@ -166,7 +234,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToDateHourFormat(this DateTimeOffset value) =>
-        value.ToString(_dateHour12Format, _invDtf);
+        FormatClock(value.DateTime, includeDate: true, use24Hour: false, minutes: false, seconds: false);
 
     /// <summary>
     /// Formats as <c>MM/dd/yyyy h:mm tt</c>.
@@ -176,7 +244,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToDateHourMinuteFormat(this DateTimeOffset value) =>
-        value.ToString(_dateHour12MinuteFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: true, use24Hour: false, minutes: true, seconds: false);
 
     /// <summary>
     /// Formats as <c>MM/dd/yyyy h:mm:ss tt</c>.
@@ -186,7 +254,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToDateHourMinuteSecondFormat(this DateTimeOffset value) =>
-        value.ToString(_dateHour12MinuteSecondFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: true, use24Hour: false, minutes: true, seconds: true);
 
     /// <summary>
     /// Formats as <c>MM/dd/yyyy HH:mm</c>.
@@ -196,7 +264,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToDate24HourMinuteFormat(this DateTimeOffset value) =>
-        value.ToString(_dateHour24MinuteFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: true, use24Hour: true, minutes: true, seconds: false);
 
     /// <summary>
     /// Formats as <c>MM/dd/yyyy HH:mm:ss</c>.
@@ -206,7 +274,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToDate24HourMinuteSecondFormat(this DateTimeOffset value) =>
-        value.ToString(_dateHour24MinuteSecondFormat, _invDtf);
+        FormatClock(value.DateTime, includeDate: true, use24Hour: true, minutes: true, seconds: true);
 
     /// <summary>
     /// Formats as a sortable value with minute precision: <c>yyyy-MM-dd HH:mm</c>.
@@ -216,7 +284,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToSortableMinuteFormat(this DateTimeOffset value) =>
-        value.ToString(_sortableMinuteFormat, _invDtf);
+        FormatTimestamp(value.DateTime, 16, ' ');
 
     /// <summary>
     /// Formats as a sortable value with second precision: <c>yyyy-MM-dd HH:mm:ss</c>.
@@ -226,7 +294,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToSortableSecondFormat(this DateTimeOffset value) =>
-        value.ToString(_sortableSecondFormat, _invDtf);
+        FormatTimestamp(value.DateTime, 19, ' ');
 
     /// <summary>
     /// Formats as <c>MMM dd, yyyy</c>.
@@ -286,7 +354,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToPreciseFormat(this DateTimeOffset value) =>
-        value.ToString(_preciseFormat, _invDtf);
+        value.DateTime.ToString("O", _invDtf);
 
     /// <summary>
     /// Converts to UTC and formats as <c>yyyy-MM-ddTHH:mm:ss.fffffffZ</c>.
@@ -296,7 +364,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToPreciseUtcFormat(this DateTimeOffset value) =>
-        value.UtcDateTime.ToString(_preciseUtcFormat, _invDtf);
+        value.UtcDateTime.ToString("O", _invDtf);
 
     /// <summary>
     /// Converts to UTC and formats as ISO-8601 with millisecond precision: <c>yyyy-MM-ddTHH:mm:ss.fffZ</c>.
@@ -306,7 +374,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToIso8601(this DateTimeOffset value) =>
-        value.UtcDateTime.ToString(_iso8601UtcMillisFormat, _invDtf);
+        FormatTimestamp(value.UtcDateTime, 23, 'T');
 
     /// <summary>
     /// Converts to UTC and formats as a web-safe ISO-8601 string with millisecond precision.
@@ -326,7 +394,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToIso8601SecondFormat(this DateTimeOffset value) =>
-        value.ToString(_iso8601SecondFormat, _invDtf);
+        FormatTimestamp(value.DateTime, 19, 'T');
 
     /// <summary>
     /// Formats as ISO-8601 without an offset and with millisecond precision: <c>yyyy-MM-ddTHH:mm:ss.fff</c>.
@@ -336,7 +404,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToIso8601MillisFormat(this DateTimeOffset value) =>
-        value.ToString(_iso8601MillisFormat, _invDtf);
+        FormatTimestamp(value.DateTime, 23, 'T');
 
     /// <summary>
     /// Converts to UTC and formats as <c>MM/dd/yyyy h:mm:ss tt UTC</c>.
@@ -346,7 +414,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToUtcDateTimeFormat(this DateTimeOffset value) =>
-        value.UtcDateTime.ToString(_utcDateTimeFormat, _invDtf);
+        FormatClock(value.UtcDateTime, includeDate: true, use24Hour: false, minutes: true, seconds: true, "UTC");
 
     /// <summary>
     /// Converts to UTC and formats as <c>MM/dd/yyyy h:mm tt UTC</c>.
@@ -356,7 +424,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToUtcDateHourMinuteFormat(this DateTimeOffset value) =>
-        value.UtcDateTime.ToString(_utcDateHourMinuteFormat, _invDtf);
+        FormatClock(value.UtcDateTime, includeDate: true, use24Hour: false, minutes: true, seconds: false, "UTC");
 
     /// <summary>
     /// Formats as a file-name friendly string: <c>yyyy-MM-dd--HH-mm-ss</c>.
@@ -366,7 +434,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToFileName(this DateTimeOffset value) =>
-        value.ToString(_fileNameFormat, _invDtf);
+        FormatFileName(value.DateTime, milliseconds: false);
 
     /// <summary>
     /// Formats as a file-name friendly string with millisecond precision: <c>yyyy-MM-dd--HH-mm-ss-fff</c>.
@@ -376,7 +444,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToFileNameMillis(this DateTimeOffset value) =>
-        value.ToString(_fileNameMillisFormat, _invDtf);
+        FormatFileName(value.DateTime, milliseconds: true);
 
     /// <summary>
     /// Converts to <paramref name="tz"/> and formats as <c>hh tt {tz}</c>.
@@ -392,7 +460,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _hour12PaddedFormat, tz);
+        return string.Concat(_hours12[converted.Hour], " ", tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -409,7 +477,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _hour12MinuteFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: false, use24Hour: false, minutes: true, seconds: false, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -426,7 +494,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _hour12MinuteSecondFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: false, use24Hour: false, minutes: true, seconds: true, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -443,7 +511,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _hour24Format, tz);
+        return string.Concat(_hours24[converted.Hour], " ", tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -460,7 +528,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _hour24MinuteFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: false, use24Hour: true, minutes: true, seconds: false, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -477,7 +545,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _hour24MinuteSecondFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: false, use24Hour: true, minutes: true, seconds: true, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -494,7 +562,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_dateSlashFormat, _invDtf);
+        return FormatDate(converted.DateTime, '/');
     }
 
     /// <summary>
@@ -511,7 +579,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_dateDashFormat, _invDtf);
+        return FormatDate(converted.DateTime, '-');
     }
 
     /// <summary>
@@ -528,7 +596,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_yearMonthDayFormat, _invDtf);
+        return DateOnly.FromDateTime(converted.DateTime).ToString("O", _invDtf);
     }
 
     /// <summary>
@@ -545,7 +613,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _dateHour12Format, tz);
+        return FormatClock(converted.DateTime, includeDate: true, use24Hour: false, minutes: false, seconds: false, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -562,7 +630,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _dateHour12MinuteFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: true, use24Hour: false, minutes: true, seconds: false, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -579,7 +647,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _dateHour12MinuteSecondFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: true, use24Hour: false, minutes: true, seconds: true, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -596,7 +664,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _dateHour24MinuteFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: true, use24Hour: true, minutes: true, seconds: false, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -613,7 +681,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _dateHour24MinuteSecondFormat, tz);
+        return FormatClock(converted.DateTime, includeDate: true, use24Hour: true, minutes: true, seconds: true, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -631,7 +699,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _sortableMinuteFormat, tz);
+        return FormatTimestamp(converted.DateTime, 16, ' ', tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -649,7 +717,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return FormatWithTimeZone(converted, _sortableSecondFormat, tz);
+        return FormatTimestamp(converted.DateTime, 19, ' ', tz.ToSimpleAbbreviation());
     }
 
     /// <summary>
@@ -718,7 +786,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_iso8601SecondFormat, _invDtf);
+        return FormatTimestamp(converted.DateTime, 19, 'T');
     }
 
     /// <summary>
@@ -736,7 +804,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_iso8601MillisFormat, _invDtf);
+        return FormatTimestamp(converted.DateTime, 23, 'T');
     }
 
     /// <summary>
@@ -753,7 +821,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_preciseFormat, _invDtf);
+        return converted.DateTime.ToString("O", _invDtf);
     }
 
     /// <summary>
@@ -809,7 +877,7 @@ public static class DateTimeOffsetExtensionFormat
     {
         ArgumentNullException.ThrowIfNull(tz);
 
-        return FormatWithTimeZone(value, _dateHour12MinuteSecondFormat, tz);
+        return FormatClock(value.DateTime, includeDate: true, use24Hour: false, minutes: true, seconds: true, tz.ToSimpleAbbreviation());
     }
 
     /// <summary>

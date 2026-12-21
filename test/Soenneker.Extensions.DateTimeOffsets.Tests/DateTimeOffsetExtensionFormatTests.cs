@@ -152,4 +152,15 @@ public sealed class DateTimeOffsetExtensionFormatTests : UnitTest
         result.Should().Contain("12");
         result.Should().Contain("AM");
     }
+
+    [Test]
+    public void Invariant_labels_keep_local_and_UTC_components_distinct()
+    {
+        var value = new DateTimeOffset(2024, 3, 1, 0, 5, 9, TimeSpan.FromMinutes(345)).AddTicks(1234567);
+        value.ToFileNameMillis().Should().Be("2024-03-01--00-05-09-123");
+        value.ToIso8601().Should().Be("2024-02-29T18:20:09.123Z");
+        value.ToPreciseFormat().Should().Be("2024-03-01T00:05:09.1234567");
+        value.ToDateHourMinuteSecondFormat().Should().Be("03/01/2024 12:05:09 AM");
+        value.To24HourFormat().Should().Be("00");
+    }
 }

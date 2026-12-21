@@ -129,14 +129,7 @@ public static class DateTimeOffsetExtension
         if (sign < 0)
             (from, to) = (to, from);
 
-        int whole = WholeQuartersBetween(from, to);
-        DateTimeOffset start = from.AddMonths(whole * 3);
-        if (start == to)
-            return sign * whole;
-
-        DateTimeOffset end = from.AddMonths((whole + 1) * 3);
-        double frac = (to - start).Ticks / (double)(end - start).Ticks;
-        return sign * (whole + frac);
+        return sign * FractionalPeriods(from, to, 3);
     }
 
     /// <summary>
@@ -156,14 +149,7 @@ public static class DateTimeOffsetExtension
         if (sign < 0)
             (from, to) = (to, from);
 
-        int whole = WholeYearsBetween(from, to);
-        DateTimeOffset start = from.AddYears(whole);
-        if (start == to)
-            return sign * whole;
-
-        DateTimeOffset end = from.AddYears(whole + 1);
-        double frac = (to - start).Ticks / (double)(end - start).Ticks;
-        return sign * (whole + frac);
+        return sign * FractionalPeriods(from, to, 12);
     }
 
     /// <summary>
@@ -183,14 +169,7 @@ public static class DateTimeOffsetExtension
         if (sign < 0)
             (from, to) = (to, from);
 
-        int whole = WholeMonthsBetween(from, to);
-        DateTimeOffset start = from.AddMonths(whole);
-        if (start == to)
-            return sign * whole;
-
-        DateTimeOffset end = from.AddMonths(whole + 1);
-        double frac = (to - start).Ticks / (double)(end - start).Ticks;
-        return sign * (whole + frac);
+        return sign * FractionalPeriods(from, to, 1);
     }
 
     /// <summary>
@@ -208,13 +187,8 @@ public static class DateTimeOffsetExtension
         if (to < from)
             (from, to) = (to, from);
 
-        int months = (to.Year - from.Year) * 12 + (to.Month - from.Month);
-
-        DateTimeOffset candidate = from.AddMonths(months);
-        if (candidate > to)
-            months--;
-
-        return months;
+        int periods = PeriodDelta(from, to, 1);
+        return from.AddMonths(periods * 1) > to ? periods - 1 : periods;
     }
 
     /// <summary>
@@ -256,16 +230,8 @@ public static class DateTimeOffsetExtension
         if (to < from)
             (from, to) = (to, from);
 
-        int fromQ = (from.Month - 1) / 3;
-        int toQ = (to.Month - 1) / 3;
-
-        int quarters = (to.Year - from.Year) * 4 + (toQ - fromQ);
-
-        DateTimeOffset candidate = from.AddMonths(quarters * 3);
-        if (candidate > to)
-            quarters--;
-
-        return quarters;
+        int periods = PeriodDelta(from, to, 3);
+        return from.AddMonths(periods * 3) > to ? periods - 1 : periods;
     }
 
     /// <summary>
@@ -738,6 +704,20 @@ public static class DateTimeOffsetExtension
         // Construct the local wall-clock time (Kind must be Unspecified for TZ conversion APIs).
         DateTime local = localNow.Date.AddHours(tzHour);
 
+        if (_lastConversion.Local == local && ReferenceEquals(_lastConversion.Zone, tz))
+            return _lastConversion.Hour;
+
+        int hour = ResolveUtcHour(local, tz);
+        _lastConversion = (tz, local, hour);
+        return hour;
+    }
+
+    // Cache one resolved wall-clock hour per thread. Zones with the same ID may have different rules.
+    [ThreadStatic]
+    private static (TimeZoneInfo? Zone, DateTime Local, int Hour) _lastConversion;
+
+    private static int ResolveUtcHour(DateTime local, TimeZoneInfo tz)
+    {
         // Civil-time discontinuities can exceed ordinary DST gaps, including skipped calendar dates.
         while (tz.IsInvalidTime(local))
             local = local.AddMinutes(1);
@@ -828,4 +808,39 @@ public static class DateTimeOffsetExtension
 
     private static bool IsWeekend(DayOfWeek day, bool fridaySaturday) =>
         day == DayOfWeek.Saturday || day == (fridaySaturday ? DayOfWeek.Friday : DayOfWeek.Sunday);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int PeriodDelta(DateTimeOffset from, DateTimeOffset to, int monthsPerPeriod)
+    {
+        if (monthsPerPeriod == 12)
+            return to.Year - from.Year;
+
+        (int fromYear, int fromMonth, _) = from.DateTime;
+        (int toYear, int toMonth, _) = to.DateTime;
+        return (toYear - fromYear) * (12 / monthsPerPeriod) + (toMonth - 1) / monthsPerPeriod - (fromMonth - 1) / monthsPerPeriod;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double FractionalPeriods(DateTimeOffset from, DateTimeOffset to, int monthsPerPeriod)
+    {
+        int whole = PeriodDelta(from, to, monthsPerPeriod);
+        DateTimeOffset start = monthsPerPeriod == 12 ? from.AddYears(whole) : from.AddMonths(whole * monthsPerPeriod);
+        if (start == to)
+            return whole;
+
+        // Both boundaries must be anchored at the original date to preserve end-of-month clamping.
+        DateTimeOffset end;
+        if (start > to)
+        {
+            end = start;
+            whole--;
+            start = monthsPerPeriod == 12 ? from.AddYears(whole) : from.AddMonths(whole * monthsPerPeriod);
+        }
+        else
+        {
+            end = monthsPerPeriod == 12 ? from.AddYears(whole + 1) : from.AddMonths((whole + 1) * monthsPerPeriod);
+        }
+
+        return whole + (to - start).Ticks / (double)(end - start).Ticks;
+    }
 }
