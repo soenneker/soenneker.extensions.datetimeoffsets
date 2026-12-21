@@ -652,8 +652,11 @@ public static class DateTimeOffsetExtension
     /// <returns>An integer representing the date portion in <c>yyyyMMdd</c> format.</returns>
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static int ToDateAsInteger(this DateTimeOffset dateTimeOffset) =>
-        dateTimeOffset.Year * 10000 + dateTimeOffset.Month * 100 + dateTimeOffset.Day;
+    public static int ToDateAsInteger(this DateTimeOffset dateTimeOffset)
+    {
+        dateTimeOffset.DateTime.Deconstruct(out int year, out int month, out int day);
+        return year * 10000 + month * 100 + day;
+    }
 
     /// <summary>
     /// Gets the UTC offset for <paramref name="utcNow"/> in <paramref name="tz"/> (including DST at that instant).
