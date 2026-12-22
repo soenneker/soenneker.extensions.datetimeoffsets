@@ -18,10 +18,34 @@ public static class DateTimeOffsetExtensionFormat
 {
     private static readonly DateTimeFormatInfo _invDtf = DateTimeFormatInfo.InvariantInfo;
 
-    private const string _shortMonthDayYearFormat = "MMM d, yyyy";
-    private const string _shortMonthDayYearPaddedFormat = "MMM dd, yyyy";
-    private const string _longMonthDayYearFormat = "MMMM d, yyyy";
-    private const string _longWeekdayMonthDayYearFormat = "dddd, MMMM d, yyyy";
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static string FormatMonth(DateTime date, bool abbreviated, bool padded = false, bool weekday = false)
+    {
+        (int year, int month, int day) = date;
+        string name = abbreviated ? _invDtf.GetAbbreviatedMonthName(month) : _invDtf.GetMonthName(month);
+        // Longest invariant label is "Wednesday, September 30, 9999".
+        Span<char> buffer = stackalloc char[29];
+        int pos = 0;
+        if (weekday)
+        {
+            string prefix = _invDtf.GetDayName(date.DayOfWeek);
+            prefix.CopyTo(buffer);
+            pos = prefix.Length;
+            buffer[pos++] = ',';
+            buffer[pos++] = ' ';
+        }
+        name.CopyTo(buffer[pos..]);
+        pos += name.Length;
+        buffer[pos++] = ' ';
+        if (padded || day >= 10)
+            buffer[pos++] = (char)('0' + day / 10);
+        buffer[pos++] = (char)('0' + day % 10);
+        buffer[pos++] = ',';
+        buffer[pos++] = ' ';
+        WritePair(buffer[pos..], year / 100);
+        WritePair(buffer[(pos + 2)..], year % 100);
+        return new string(buffer[..(pos + 4)]);
+    }
 
     private static readonly string[] _hours12 =
     [
@@ -304,7 +328,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToShortMonthDayYearString(this DateTimeOffset value) =>
-        value.ToString(_shortMonthDayYearPaddedFormat, _invDtf);
+        FormatMonth(value.DateTime, abbreviated: true, padded: true);
 
     /// <summary>
     /// Formats as <c>MMM d, yyyy</c>.
@@ -314,7 +338,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToShortMonthDayYearFormat(this DateTimeOffset value) =>
-        value.ToString(_shortMonthDayYearFormat, _invDtf);
+        FormatMonth(value.DateTime, abbreviated: true);
 
     /// <summary>
     /// Formats as <c>MMMM d, yyyy</c>.
@@ -324,7 +348,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToLongMonthDayYearString(this DateTimeOffset value) =>
-        value.ToString(_longMonthDayYearFormat, _invDtf);
+        FormatMonth(value.DateTime, abbreviated: false);
 
     /// <summary>
     /// Formats as <c>MMMM d, yyyy</c>.
@@ -334,7 +358,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToLongMonthDayYearFormat(this DateTimeOffset value) =>
-        value.ToString(_longMonthDayYearFormat, _invDtf);
+        FormatMonth(value.DateTime, abbreviated: false);
 
     /// <summary>
     /// Formats as <c>dddd, MMMM d, yyyy</c>.
@@ -344,7 +368,7 @@ public static class DateTimeOffsetExtensionFormat
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToLongWeekdayMonthDayYearFormat(this DateTimeOffset value) =>
-        value.ToString(_longWeekdayMonthDayYearFormat, _invDtf);
+        FormatMonth(value.DateTime, abbreviated: false, weekday: true);
 
     /// <summary>
     /// Formats as <c>yyyy-MM-ddTHH:mm:ss.fffffff</c>.
@@ -734,7 +758,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_shortMonthDayYearFormat, _invDtf);
+        return FormatMonth(converted.DateTime, abbreviated: true);
     }
 
     /// <summary>
@@ -751,7 +775,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_longMonthDayYearFormat, _invDtf);
+        return FormatMonth(converted.DateTime, abbreviated: false);
     }
 
     /// <summary>
@@ -768,7 +792,7 @@ public static class DateTimeOffsetExtensionFormat
         ArgumentNullException.ThrowIfNull(tz);
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(value, tz);
-        return converted.ToString(_longWeekdayMonthDayYearFormat, _invDtf);
+        return FormatMonth(converted.DateTime, abbreviated: false, weekday: true);
     }
 
     /// <summary>

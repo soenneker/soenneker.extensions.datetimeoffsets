@@ -11,6 +11,16 @@ public sealed class DateTimeOffsetExtensionFormatTests : UnitTest
         TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
     [Test]
+    public void Month_labels_preserve_padding_and_the_requested_calendar_day()
+    {
+        var value = new DateTimeOffset(2024, 9, 25, 0, 15, 0, TimeSpan.FromHours(14));
+        value.ToLongWeekdayMonthDayYearFormat().Should().Be("Wednesday, September 25, 2024");
+        value.ToTzLongWeekdayMonthDayYearFormat(TimeZoneInfo.Utc).Should().Be("Tuesday, September 24, 2024");
+        DateTimeOffset.MinValue.ToShortMonthDayYearString().Should().Be("Jan 01, 0001");
+        DateTimeOffset.MinValue.ToShortMonthDayYearFormat().Should().Be("Jan 1, 0001");
+    }
+
+    [Test]
     public void ToTzHourFormat_throws_when_tz_is_null()
     {
         var dto = new DateTimeOffset(2024, 6, 15, 14, 30, 0, TimeSpan.Zero);
